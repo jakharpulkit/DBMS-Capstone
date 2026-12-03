@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personal Finance Tracker</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--tx:#1b2433;--mut:#6b778c;--pri:#1f4e79;--ok:#2e9e5b;--warn:#e0a100;--bad:#d64545;--bd:#e3e8f0}
+@media(prefers-color-scheme:dark){:root{--bg:#10151d;--card:#19212c;--tx:#e8edf5;--mut:#93a1b5;--pri:#3d7ab8;--bd:#2a3545}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--bd)}
+header b{color:var(--pri);margin-right:auto;font-size:17px}main{max-width:1000px;margin:20px auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.grid .card{margin:0}.grid h2{margin:6px 0 0}
+.mut{color:var(--mut);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap}.wrap{overflow-x:auto}
+button,input,select{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:7px 11px}
+button{cursor:pointer;text-transform:capitalize}button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+.bar{height:8px;background:var(--bd);border-radius:4px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%}
+#login input{display:block;width:100%;margin-bottom:10px}h3{margin-top:0}
+</style></head>
+<body><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s), R=$('#app');
+const api=async(u,o={})=>{const r=await fetch('/api/'+u,{method:o.m||'GET',headers:{'Content-Type':'application/json'},body:o.b?JSON.stringify(o.b):undefined});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(d.error||'Error'),{status:r.status});return d};
+const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fail=e=>e.status===401?loginView():alert(e.message);
+const form=f=>Object.fromEntries(new FormData(f));
+let me,meta,month=null,tab='dashboard';
+
+function loginView(){
+  R.innerHTML=`<main id=login style="max-width:380px"><div class=card><h2>💰 Personal Finance Tracker</h2><form id=f>
+  <input name=full_name placeholder="Full name (register only)"><input name=email type=email placeholder=Email required>
+  <input name=password type=password placeholder=Password required><div class=row><button class=pri>Log in</button><button type=button id=reg>Register</button></div></form>
+  <p class=mut>Demo: riya@example.com / Riya@123<br>Admin: admin@financetracker.com / Admin@123</p></div></main>`;
+  const send=p=>api(p,{m:'POST',b:form($('#f'))}).then(boot).catch(e=>alert(e.message));
+  $('#f').onsubmit=e=>{e.preventDefault();send('login')};$('#reg').onclick=()=>$('#f').reportValidity()&&send('register');
+}
+async function boot(){try{me=await api('me');meta=await api('meta');go('dashboard')}catch{loginView()}}
+function go(t){tab=t;V[t]().catch(fail)}
+function shell(inner){
+  const tabs=['dashboard','transactions','budgets','recurring','reports',...(me.role==='ADMIN'?['admin']:[])];
+  R.innerHTML=`<header><b>💰 Finance Tracker</b><nav class=row>${tabs.map(t=>`<button class="${t==tab?'pri':''}" data-t=${t}>${t}</button>`).join('')}</nav>
+  <input type=month id=mo value="${month||''}"><span class=mut>${esc(me.full_name)}</span><button id=lo>Logout</button></header><main>${inner}</main>`;
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t));
+  $('#lo').onclick=()=>api('logout',{m:'POST'}).then(()=>location.reload());
+  $('#mo').onchange=e=>{month=e.target.value||month;go(tab)};
+}
+const opts=(a,k)=>a.map(x=>`<option value=${x[k]}>${esc(x.name)}${x.type?' ('+x.type.toLowerCase()+')':''}</option>`).join('');
+const bar=(p,st)=>`<div class=bar><i style="width:${Math.min(p,100)}%;background:var(--${st=='EXCEEDED'?'bad':st=='WARNING'?'warn':'ok'})"></i></div>`;
+const del=(sel,path,reload)=>document.querySelectorAll(sel).forEach(b=>b.onclick=()=>confirm('Delete this?')&&api(path+b.dataset.d,{m:'DELETE'}).then(reload).catch(fail));
+const post=(id,path,reload)=>$(id).onsubmit=e=>{e.preventDefault();api(path,{m:'POST',b:form(e.target)}).then(reload).catch(fail)};
+
+const V={
+async dashboard(){
+  const d=await api('dashboard'+(month?'?month='+month:''));month=d.month;const s=d.summary;
+  shell(`<div class=grid>${[['Income',money(s.total_income)],['Expenses',money(s.total_expense)],['Net savings',money(s.net_savings)],['Savings rate',s.savings_rate_pct==null?'–':s.savings_rate_pct+'%']]
+    .map(([k,v])=>`<div class=card><div class=mut>${k}</div><h2>${v}</h2></div>`).join('')}</div><br>
+  <div class=card><h3>Budgets this month</h3>${d.budgets.map(b=>`<p>${esc(b.category)} <span class=mut>${money(b.spent)} of ${money(b.limit_amount)} · ${b.status}</span>${bar(b.used_pct,b.status)}</p>`).join('')||'<p class=mut>No budgets set for this month.</p>'}</div>
+  <div class=card><h3>Spending by category</h3>${d.categories.map(c=>`<p>${esc(c.category)} <span class=mut>${money(c.total_spent)} · ${c.pct_of_month_expense}%</span>${bar(c.pct_of_month_expense,'OK')}</p>`).join('')||'<p class=mut>No expenses this month.</p>'}</div>
+  <div class=card><h3>Alerts <button id=ar>Mark all read</button></h3>${d.alerts.map(a=>`<p style="opacity:${a.is_read?0.5:1}">${a.alert_type=='EXCEEDED'?'🔴':'🟡'} ${esc(a.message)}</p>`).join('')||'<p class=mut>No alerts.</p>'}</div>`);
+  $('#ar').onclick=()=>api('alerts/read',{m:'POST'}).then(V.dashboard).catch(fail);
+},
+async transactions(){
+  const d=await api('transactions?month='+month);
+  shell(`<div class=card><form id=tf class=row><select name=category_id>${opts(meta.categories,'category_id')}</select><select name=method_id>${opts(meta.methods,'method_id')}</select>
+  <input name=amount type=number step=0.01 min=0.01 placeholder=Amount required><input name=txn_date type=date value="${month}-01"><input name=note placeholder=Note><button class=pri>Add</button></form>
+  <p class=mut>Adding an expense can trigger a budget alert automatically (database trigger).</p></div>
+  <div class="card wrap"><table><tr><th>Date<th>Category<th>Method<th>Amount<th>Note<th></tr>${d.map(t=>`<tr><td>${t.txn_date}<td>${esc(t.category)}<td>${esc(t.method)}
+  <td style="color:var(--${t.type=='INCOME'?'ok':'bad'})">${t.type=='INCOME'?'+':'−'}${money(t.amount)}<td>${esc(t.note)}<td><button data-d=${t.txn_id}>✕</button></tr>`).join('')||'<tr><td>No transactions this month.</tr>'}</table></div>`);
+  post('#tf','transactions',V.transactions);del('[data-d]','transactions/',V.transactions);
+},
+async budgets(){
+  const d=await api('budgets?month='+month),[y,m]=month.split('-').map(Number),prev=m==1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,'0')}`;
+  shell(`<div class=card><form id=bf class=row><select name=category_id>${opts(meta.categories.filter(c=>c.type=='EXPENSE'),'category_id')}</select>
+  <input type=hidden name=month value="${month}"><input name=limit_amount type=number step=0.01 min=1 placeholder="Monthly limit" required>
+  <input name=alert_threshold_pct type=number min=1 max=100 value=80 title="Warn at % of limit"><button class=pri>Set budget</button><button type=button id=cp>Copy from ${prev}</button></form></div>
+  <div class=card>${d.map(b=>`<p><b>${esc(b.category)}</b> <span class=mut>${money(b.spent)} of ${money(b.limit_amount)} · ${b.used_pct}% · ${b.status}</span> <button data-d=${b.budget_id}>✕</button>${bar(b.used_pct,b.status)}</p>`).join('')||'<p class=mut>No budgets for this month.</p>'}</div>`);
+  post('#bf','budgets',V.budgets);del('[data-d]','budgets/',V.budgets);
+  $('#cp').onclick=()=>api('budgets/copy',{m:'POST',b:{from:prev,to:month}}).then(V.budgets).catch(fail);
+},
+async recurring(){
+  const d=await api('recurring');
+  shell(`<div class=card><form id=rf class=row><select name=category_id>${opts(meta.categories,'category_id')}</select><select name=method_id>${opts(meta.methods,'method_id')}</select>
+  <input name=amount type=number step=0.01 min=0.01 placeholder=Amount required><select name=frequency><option>MONTHLY<option>WEEKLY<option>DAILY<option>YEARLY</select>
+  <input name=start_date type=date required><input name=note placeholder=Note><button class=pri>Add schedule</button></form>
+  <p><button id=pr>Generate due entries</button> <span class=mut>Creates transactions for every schedule that is due today or earlier (stored procedure).</span></p></div>
+  <div class="card wrap"><table><tr><th>Category<th>Amount<th>Repeats<th>Next due<th>Active<th>Note<th></tr>${d.map(r=>`<tr><td>${esc(r.category)}<td>${money(r.amount)}<td>${r.frequency}<td>${r.next_due_date}<td>${r.is_active?'Yes':'Ended'}<td>${esc(r.note)}<td><button data-d=${r.recurring_id}>✕</button></tr>`).join('')}</table></div>`);
+  post('#rf','recurring',V.recurring);del('[data-d]','recurring/',V.recurring);
+  $('#pr').onclick=()=>api('recurring/process',{m:'POST'}).then(V.recurring).catch(fail);
+},
+async reports(){
+  const d=await api('reports');
+  shell(`<div class="card wrap"><h3>Monthly summary and savings analysis</h3><table><tr><th>Month<th>Income<th>Expenses<th>Net savings<th>Savings rate<th>Cumulative<th>Change vs last month</tr>
+  ${d.map(r=>`<tr><td>${r.month}<td>${money(r.total_income)}<td>${money(r.total_expense)}<td>${money(r.net_savings)}<td>${r.savings_rate_pct??'–'}%<td>${money(r.cumulative_savings)}<td>${r.change_vs_prev_month==null?'–':money(r.change_vs_prev_month)}</tr>`).join('')}</table></div>`);
+},
+async admin(){
+  const [u,a]=await Promise.all([api('admin/users'),api('admin/audit')]);
+  shell(`<div class="card wrap"><h3>Users</h3><table><tr><th>Name<th>Email<th>Role<th>Transactions<th>Income<th>Expenses<th>Last activity</tr>${u.map(x=>`<tr><td>${esc(x.full_name)}<td>${esc(x.email)}<td>${x.role}<td>${x.total_transactions}<td>${money(x.total_income)}<td>${money(x.total_expense)}<td>${x.last_activity||'–'}</tr>`).join('')}</table></div>
+  <div class=card><h3>Add category</h3><form id=cf class=row><input name=name placeholder="Category name" required><select name=type><option>EXPENSE<option>INCOME</select><button class=pri>Add</button></form></div>
+  <div class="card wrap"><h3>Audit log (edited / deleted transactions)</h3><table><tr><th>When<th>Txn<th>Action<th>Old amount<th>New amount</tr>${a.map(x=>`<tr><td>${x.changed_at}<td>#${x.txn_id}<td>${x.action}<td>${money(x.old_amount)}<td>${x.new_amount==null?'–':money(x.new_amount)}</tr>`).join('')||'<tr><td>Nothing logged yet.</tr>'}</table></div>`);
+  post('#cf','admin/categories',async()=>{meta=await api('meta');V.admin()});
+}};
+boot();
+</script></body></html>
